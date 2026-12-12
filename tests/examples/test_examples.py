@@ -485,3 +485,15 @@ def test_virus_on_network_single_node():
 
     assert model.grid.G.number_of_nodes() == 1
     assert model.grid.G.number_of_edges() == 0
+
+
+def test_boltzmann_gini_after_agent_removal():
+    """Test that Gini remains correct after removing agents."""
+    model = BoltzmannWealth()
+
+    agents = list(model.agents)
+
+    for agent in agents[: len(agents) // 2]:
+        agent.remove()
+
+    assert model.gini == 0.0
