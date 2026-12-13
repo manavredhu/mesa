@@ -488,9 +488,11 @@ class DataCollector:
 
         df = pd.DataFrame.from_records(
             data=all_records,
-            columns=["Step", "AgentID", *rep_names],
-            index=["Step", "AgentID"],
+            columns=range(len(rep_names) + 2),
         )
+        df = df.set_index([0, 1])
+        df.index.names = ["Step", "AgentID"]
+        df.columns = rep_names
         return df
 
     def get_agenttype_vars_dataframe(self, agent_type):
@@ -526,9 +528,11 @@ class DataCollector:
 
         df = pd.DataFrame.from_records(
             data=all_records,
-            columns=["Step", "AgentID", *rep_names],
-            index=["Step", "AgentID"],
+            columns=range(len(rep_names) + 2),
         )
+        df = df.set_index([0, 1])
+        df.index.names = ["Step", "AgentID"]
+        df.columns = rep_names
         return df
 
     def get_table_dataframe(self, table_name):

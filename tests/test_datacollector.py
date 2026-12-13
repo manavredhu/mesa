@@ -1246,3 +1246,31 @@ def test_datacollector_pickle_with_string_agent_reporters():
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@pytest.mark.parametrize("reporter_name", ["Step", "AgentID"])
+@pytest.mark.parametrize("reporter_type", ["agent", "agenttype"])
+def test_datacollector_reporter_name_conflicts(reporter_name, reporter_type):
+    """Test that reporter names do not interfere with index construction."""
+    model = Model()
+    agent = Agent(model)
+    agent.wealth = 100
+
+    dc = DataCollector(
+        agent_reporters={reporter_name: "wealth"},
+        agenttype_reporters={Agent: {reporter_name: "wealth"}},
+    )
+
+    dc.collect(model)
+
+    if reporter_type == "agent":
+        df = dc.get_agent_vars_dataframe()
+    else:
+        df = dc.get_agenttype_vars_dataframe(Agent)
+
+    assert df.shape == (1, 1)
+    assert isinstance(df.index, pd.MultiIndex)
+    assert df.index.names == ["Step", "AgentID"]
+    assert list(df.columns) == [reporter_name]
+    assert list(df.index) == [(model.time, agent.unique_id)]
+    assert df[reporter_name].tolist() == [100]
