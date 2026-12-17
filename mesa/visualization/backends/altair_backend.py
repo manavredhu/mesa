@@ -16,6 +16,7 @@ from mesa.discrete_space import (
 )
 from mesa.visualization.backends.abstract_renderer import (
     AbstractRenderer,
+    _resolve_transparent_colors,
     get_colormap,
     get_marker,
 )
@@ -262,8 +263,13 @@ class AltairBackend(AbstractRenderer):
                 size_to_collect = class_default_size
             arguments["size"].append(size_to_collect)
 
-            color = "none" if aps.color is None else aps.color
-            arguments["color"].append(convert_to_vega_color(color, keep_alpha=False))
+            color = aps.color
+            if color is None or (isinstance(color, str) and color.lower() == "none"):
+                arguments["color"].append(None)
+            else:
+                arguments["color"].append(
+                    convert_to_vega_color(color, keep_alpha=False)
+                )
 
             arguments["tooltip"].append(aps.tooltip)
 
@@ -310,6 +316,7 @@ class AltairBackend(AbstractRenderer):
             filled_value = True
             arguments["filled"].append(filled_value)
 
+        arguments["color"] = _resolve_transparent_colors(arguments["color"], "none")
         final_data = {}
         for k, v in arguments.items():
             if k == "shape":
@@ -453,16 +460,34 @@ class AltairBackend(AbstractRenderer):
 
         # Handle custom colormapping
         color_is_numeric = pd.api.types.is_numeric_dtype(df["original_color"])
+        missing_stroke = df["original_stroke"].isna()
         if color_is_numeric:
-            color_min, color_max = self._resolve_value_range(
-                df["original_color"].to_numpy(), vmin, vmax
-            )
+            color_values = df["original_color"].to_numpy()
+            color_min, color_max = self._resolve_value_range(color_values, vmin, vmax)
 
             cmap = get_colormap(cmap, "agents")
             color_scale = _make_color_scale(
                 _sample_colors(cmap), color_min, color_max, binned=cmap.N <= _SAMPLES
             )
-            fill_encoding = alt.Fill("original_color:Q", scale=color_scale)
+            color_field = "original_color"
+            invalid_colors = ~np.isfinite(color_values)
+            if invalid_colors.any():
+                # Vega filters marks with invalid quantitative values, including
+                # their explicit outlines. Give those marks a finite scale input
+                # and override their fill (and default outline) with transparency.
+                color_field = "numeric_color"
+                df[color_field] = np.where(invalid_colors, color_min, color_values)
+                df.loc[invalid_colors & missing_stroke, "viz_stroke_color"] = "none"
+                missing_stroke = missing_stroke & ~invalid_colors
+                fill_encoding = alt.condition(
+                    "!isValid(datum.original_color) || !isFinite(+datum.original_color)",
+                    alt.value("none"),
+                    alt.Fill(
+                        f"{color_field}:Q", scale=color_scale, title="original_color"
+                    ),
+                )
+            else:
+                fill_encoding = alt.Fill("original_color:Q", scale=color_scale)
         else:
             fill_encoding = alt.Fill(
                 "viz_fill_color:N",
@@ -473,16 +498,15 @@ class AltairBackend(AbstractRenderer):
         # Matplotlib outlines a marker in its own colour, so a number colour uses the
         # fill's scale. Colours set through edgecolors win, so when only some
         # agents set them, a condition picks theirs and the scale for the rest.
-        missing_stroke = df["original_stroke"].isna()
         if color_is_numeric and missing_stroke.all():
             stroke_encoding = alt.Stroke(
-                "original_color:Q", scale=color_scale, legend=None
+                f"{color_field}:Q", scale=color_scale, legend=None
             )
         elif color_is_numeric and missing_stroke.any():
             stroke_encoding = alt.condition(
                 "isString(datum.viz_stroke_color)",
                 alt.value(alt.ExprRef(expr="datum.viz_stroke_color")),
-                alt.Stroke("original_color:Q", scale=color_scale, legend=None),
+                alt.Stroke(f"{color_field}:Q", scale=color_scale, legend=None),
             )
         else:
             stroke_encoding = alt.Stroke("viz_stroke_color:N", scale=None)

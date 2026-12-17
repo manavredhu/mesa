@@ -2695,6 +2695,64 @@ def test_agent_portrayal_none_hides_agent(backend):
     renderer.render()
 
 
+@pytest.mark.parametrize("transparent", [None, "none", np.nan])
+@pytest.mark.parametrize("edgecolor", [None, "black"])
+@pytest.mark.parametrize("backend", ["matplotlib", "altair"])
+def test_numeric_agent_colors_with_transparent_agent(backend, edgecolor, transparent):
+    """A transparent agent keeps its outline and does not disable the numeric scale."""
+    model = Model(rng=42)
+    model.grid = OrthogonalMooreGrid((3, 1), random=model.random)
+    for x, (color, edge) in enumerate(
+        zip([0.1, transparent, 0.9], [None, edgecolor, None], strict=True)
+    ):
+        agent = CellAgent(model)
+        agent.cell = model.grid[(x, 0)]
+        agent.value = color
+        agent.edge = edge
+
+    renderer = SpaceRenderer(model, backend=backend).setup_agents(
+        lambda agent: AgentPortrayalStyle(color=agent.value, edgecolors=agent.edge),
+        cmap="viridis",
+    )
+
+    if backend == "matplotlib":
+        try:
+            renderer.render()
+            (collection,) = (
+                c for c in renderer.canvas.collections if isinstance(c, PathCollection)
+            )
+            assert (collection.norm.vmin, collection.norm.vmax) == (0.1, 0.9)
+            facecolors = collection.get_facecolors()
+            np.testing.assert_allclose(
+                facecolors[[0, 2]], colormaps["viridis"]([0.0, 1.0])
+            )
+            assert facecolors[1, 3] == 0
+            np.testing.assert_allclose(
+                collection.get_edgecolors()[1],
+                to_rgba("none" if edgecolor is None else edgecolor),
+            )
+        finally:
+            if renderer.canvas is not None:
+                plt.close(renderer.canvas.get_figure())
+    else:
+        chart = renderer.draw_agents()
+        encoding = chart.to_dict()["encoding"]
+        fill = encoding["fill"]
+        assert fill["type"] == "quantitative"
+        assert fill["scale"]["domain"] == [0.1, 0.9]
+        assert fill["condition"]["value"] == "none"
+        assert pd.isna(chart.data["original_color"].iloc[1])
+        # Even the transparent agent must have a finite scale input so Vega
+        # does not filter the entire mark, including its explicit outline.
+        assert chart.data[fill["field"]].tolist() == [0.1, 0.1, 0.9]
+        assert chart.data["viz_stroke_color"].iloc[1] == (
+            "none" if edgecolor is None else "#000000"
+        )
+        assert encoding["stroke"]["condition"]["value"] == {
+            "expr": "datum.viz_stroke_color"
+        }
+
+
 def _numeric_agent_renderer(backend, colors=(0, 1, 2), **kwargs):
     """Return a rendered SpaceRenderer with one agent per number in colors."""
     model = Model(rng=42)

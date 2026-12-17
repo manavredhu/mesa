@@ -29,6 +29,7 @@ from mesa.discrete_space import (
 )
 from mesa.visualization.backends.abstract_renderer import (
     AbstractRenderer,
+    _resolve_transparent_colors,
     get_colormap,
     get_marker,
 )
@@ -279,11 +280,14 @@ class MatplotlibBackend(AbstractRenderer):
             alpha = aps.alpha if aps.alpha is not None else style_fields.get("alpha")
             color = aps.color
             arguments["s"].append(size_to_collect)
-            arguments["c"].append(
-                color
-                if isinstance(color, int | float | np.number)
-                else to_rgba("none" if color is None else color, alpha=alpha)
-            )
+            if color is None or (isinstance(color, str) and color.lower() == "none"):
+                arguments["c"].append(None)
+            else:
+                arguments["c"].append(
+                    color
+                    if isinstance(color, int | float | np.number)
+                    else to_rgba(color, alpha=alpha)
+                )
             arguments["marker"].append(
                 get_marker(
                     aps.marker if aps.marker is not None else style_fields.get("marker")
@@ -304,6 +308,9 @@ class MatplotlibBackend(AbstractRenderer):
                 else style_fields.get("linewidths")
             )
 
+        arguments["c"] = _resolve_transparent_colors(
+            arguments["c"], (0.0, 0.0, 0.0, 0.0)
+        )
         return {
             key: _to_numpy_argument_array(key, value)
             for key, value in arguments.items()

@@ -65,6 +65,23 @@ def get_colormap(colormap: str | list | Colormap, name: str) -> Colormap:
     return colormaps.get_cmap(colormap)
 
 
+def _resolve_transparent_colors(colors: list, transparent_color: str | tuple) -> list:
+    """Keep transparent agents on the numeric scale when other colors are numeric.
+
+    The collectors keep explicit transparent colors as None until all agent colors
+    are known. For numeric colors, NaN masks the face without changing the scale.
+    Otherwise, use the backend's regular transparent color.
+    """
+    if not any(color is None for color in colors):
+        return colors
+
+    visible = [color for color in colors if color is not None]
+    if visible and all(isinstance(color, int | float | np.number) for color in visible):
+        transparent_color = np.nan
+
+    return [transparent_color if color is None else color for color in colors]
+
+
 class AbstractRenderer(ABC):
     """Abstract base class for visualization backends.
 
